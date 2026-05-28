@@ -17,7 +17,7 @@ import {
   ServerCrash,
   Timer
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   createPostalRun,
   SCENARIO_DEFINITIONS,
@@ -32,6 +32,9 @@ import {
 import {
   API_BASE_URL,
   ApiClientError,
+  getSemanticHealth,
+  postAppHeartbeat,
+  postHeartbeatDryRun,
   postDiagnostic,
   postRun,
   simulateApiUnreachable,
@@ -41,6 +44,7 @@ import {
 import { ErrorBoundary } from "./ErrorBoundary";
 
 const queryClient = new QueryClient();
+const APP_HEARTBEAT_INTERVAL_MS = 60_000;
 const initialRun = createPostalRun("happy-path", {
   now: new Date("2026-05-28T10:00:00.000Z")
 });
@@ -70,6 +74,31 @@ function PostalFlowDashboard() {
     DiagnosticResult | BoundaryFailureResult | null
   >(null);
   const [diagnosticError, setDiagnosticError] = useState<string | null>(null);
+  const [appHeartbeatResult, setAppHeartbeatResult] = useState<DiagnosticResult | null>(null);
+  const [appHeartbeatError, setAppHeartbeatError] = useState<string | null>(null);
+  const [appHeartbeatAt, setAppHeartbeatAt] = useState<string | null>(null);
+
+  function showDiagnosticResult(result: DiagnosticResult | BoundaryFailureResult) {
+    setDiagnosticResult(result);
+    setDiagnosticError(null);
+  }
+
+  function showDiagnosticError(error: unknown) {
+    setDiagnosticError(formatDiagnosticError(error));
+    setDiagnosticResult(null);
+  }
+
+  function showAppHeartbeatResult(result: DiagnosticResult) {
+    setAppHeartbeatResult(result);
+    setAppHeartbeatError(null);
+    setAppHeartbeatAt(new Date().toISOString());
+  }
+
+  function showAppHeartbeatError(error: unknown) {
+    setAppHeartbeatError(formatDiagnosticError(error));
+    setAppHeartbeatResult(null);
+    setAppHeartbeatAt(new Date().toISOString());
+  }
 
   const runMutation = useMutation({
     mutationFn: postRun,
@@ -85,27 +114,56 @@ function PostalFlowDashboard() {
 
   const diagnosticMutation = useMutation({
     mutationFn: ({ path, label }: { path: string; label: string }) => postDiagnostic(path, label),
-    onSuccess: (result) => {
-      setDiagnosticResult(result);
-      setDiagnosticError(null);
-    },
-    onError: (error) => {
-      setDiagnosticError(formatDiagnosticError(error));
-      setDiagnosticResult(null);
-    }
+    onSuccess: showDiagnosticResult,
+    onError: showDiagnosticError
+  });
+
+  const semanticHealthMutation = useMutation({
+    mutationFn: getSemanticHealth,
+    onSuccess: showDiagnosticResult,
+    onError: showDiagnosticError
+  });
+
+  const heartbeatDryRunMutation = useMutation({
+    mutationFn: postHeartbeatDryRun,
+    onSuccess: showDiagnosticResult,
+    onError: showDiagnosticError
+  });
+
+  const appHeartbeatMutation = useMutation({
+    mutationFn: postAppHeartbeat,
+    onSuccess: showAppHeartbeatResult,
+    onError: showAppHeartbeatError
   });
 
   const apiUnreachableMutation = useMutation({
     mutationFn: simulateApiUnreachable,
-    onSuccess: (result) => {
-      setDiagnosticResult(result);
-      setDiagnosticError(null);
-    },
-    onError: (error) => {
-      setDiagnosticError(formatDiagnosticError(error));
-      setDiagnosticResult(null);
-    }
+    onSuccess: showDiagnosticResult,
+    onError: showDiagnosticError
   });
+
+  useEffect(() => {
+    let active = true;
+
+    const timer = window.setInterval(() => {
+      void postAppHeartbeat()
+        .then((result) => {
+          if (active) {
+            showAppHeartbeatResult(result);
+          }
+        })
+        .catch((error: unknown) => {
+          if (active) {
+            showAppHeartbeatError(error);
+          }
+        });
+    }, APP_HEARTBEAT_INTERVAL_MS);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   const activeScenario = useMemo(
     () => SCENARIO_DEFINITIONS.find((definition) => definition.scenario === currentRun.scenario),
@@ -206,6 +264,39 @@ function PostalFlowDashboard() {
           <p className="panel-note">
             API, browser, upstream, heartbeat, and runtime failure surfaces.
           </p>
+          <div className="monitoring-block">
+            <div className="panel-heading compact">
+              <HeartPulse size={18} />
+              <h3>Monitoring</h3>
+              <span>{APP_HEARTBEAT_INTERVAL_MS / 1000}s pulse</span>
+            </div>
+            <code>{API_BASE_URL}</code>
+            <div className="diagnostic-grid monitoring-actions">
+              <DiagnosticButton
+                icon={<CheckCircle2 size={16} />}
+                label="Semantic health"
+                busy={semanticHealthMutation.isPending}
+                onClick={() => semanticHealthMutation.mutate()}
+              />
+              <DiagnosticButton
+                icon={<HeartPulse size={16} />}
+                label="Heartbeat dry run"
+                busy={heartbeatDryRunMutation.isPending}
+                onClick={() => heartbeatDryRunMutation.mutate()}
+              />
+              <DiagnosticButton
+                icon={<HeartPulse size={16} />}
+                label="App heartbeat now"
+                busy={appHeartbeatMutation.isPending}
+                onClick={() => appHeartbeatMutation.mutate()}
+              />
+            </div>
+            <MonitoringPulseView
+              result={appHeartbeatResult}
+              error={appHeartbeatError}
+              lastSentAt={appHeartbeatAt}
+            />
+          </div>
           <div className="diagnostic-grid">
             <DiagnosticButton
               icon={<CloudOff size={16} />}
@@ -270,23 +361,23 @@ function PostalFlowDashboard() {
             />
             <DiagnosticButton
               icon={<HeartPulse size={16} />}
-              label="Heartbeat ok"
+              label="Heartbeat diagnostic ok"
               busy={diagnosticMutation.isPending}
               onClick={() =>
                 diagnosticMutation.mutate({
                   path: "/api/diagnostics/heartbeat-ok",
-                  label: "Heartbeat ok"
+                  label: "Heartbeat diagnostic ok"
                 })
               }
             />
             <DiagnosticButton
               icon={<HeartPulse size={16} />}
-              label="Heartbeat fail"
+              label="Heartbeat diagnostic fail"
               busy={diagnosticMutation.isPending}
               onClick={() =>
                 diagnosticMutation.mutate({
                   path: "/api/diagnostics/heartbeat-fail",
-                  label: "Heartbeat fail"
+                  label: "Heartbeat diagnostic fail"
                 })
               }
             />
@@ -461,10 +552,12 @@ function DiagnosticResultView({
     return (
       <div className="diagnostic-result">
         <strong>Ready</strong>
-        <p>Diagnostics emit controlled demo signals.</p>
+        <p>No diagnostic result yet.</p>
       </div>
     );
   }
+
+  const detailRows = diagnosticDetailRows(result.payload);
 
   return (
     <div className={`diagnostic-result ${result.ok ? "ok" : "failed"}`}>
@@ -474,7 +567,63 @@ function DiagnosticResultView({
       </p>
       <span>{result.message}</span>
       {"targetUrl" in result && result.targetUrl ? <code>{result.targetUrl}</code> : null}
+      {detailRows.length > 0 ? <DiagnosticDetailRows rows={detailRows} /> : null}
     </div>
+  );
+}
+
+function MonitoringPulseView({
+  result,
+  error,
+  lastSentAt
+}: {
+  result: DiagnosticResult | null;
+  error: string | null;
+  lastSentAt: string | null;
+}) {
+  if (error) {
+    return (
+      <div className="monitoring-status failed">
+        <strong>App heartbeat failed</strong>
+        <span>{error}</span>
+        {lastSentAt ? <small>{new Date(lastSentAt).toLocaleTimeString()}</small> : null}
+      </div>
+    );
+  }
+
+  if (!result) {
+    return (
+      <div className="monitoring-status">
+        <strong>60s pulse idle</strong>
+        <span>Waiting for the next app heartbeat.</span>
+      </div>
+    );
+  }
+
+  const detailRows = diagnosticDetailRows(result.payload);
+
+  return (
+    <div className={`monitoring-status ${result.ok ? "ok" : "failed"}`}>
+      <strong>{result.message}</strong>
+      <span>
+        HTTP {result.status ?? "n/a"} in {result.elapsedMs} ms
+      </span>
+      {lastSentAt ? <small>{new Date(lastSentAt).toLocaleTimeString()}</small> : null}
+      {detailRows.length > 0 ? <DiagnosticDetailRows rows={detailRows} /> : null}
+    </div>
+  );
+}
+
+function DiagnosticDetailRows({ rows }: { rows: Array<{ label: string; value: string }> }) {
+  return (
+    <dl className="diagnostic-details">
+      {rows.map((row) => (
+        <div key={row.label}>
+          <dt>{row.label}</dt>
+          <dd>{row.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -557,6 +706,55 @@ function statusClass(status: number): string {
   }
 
   return "ok";
+}
+
+function diagnosticDetailRows(payload: unknown): Array<{ label: string; value: string }> {
+  const root = asRecord(payload);
+  if (!root) {
+    return [];
+  }
+
+  const semantic = asRecord(root.semantic);
+  const rows: Array<{ label: string; value: string }> = [];
+  const push = (label: string, value: unknown) => {
+    const display = displayValue(value);
+    if (display) {
+      rows.push({ label, value: display });
+    }
+  };
+
+  push("Correlation", root.correlationId ?? semantic?.correlationId);
+  push("Semantic HTTP", semantic?.apiStatus ?? root.apiStatus);
+  push("Heartbeat", root.heartbeatSent);
+  push("Heartbeat target", root.heartbeatTarget);
+  push("Configured", root.heartbeatConfigured ?? root.configured);
+  push("Log sent", root.logSent);
+  push("Heartbeat error", root.heartbeatError);
+  push("Log error", root.logError);
+
+  return rows;
+}
+
+function displayValue(value: unknown): string | null {
+  if (value === undefined || value === null || value === "") {
+    return null;
+  }
+
+  if (typeof value === "boolean") {
+    return value ? "yes" : "no";
+  }
+
+  if (typeof value === "number" || typeof value === "string") {
+    return String(value);
+  }
+
+  return null;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 }
 
 function formatDiagnosticError(error: unknown): string {

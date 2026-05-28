@@ -425,6 +425,31 @@ td:first-child {
   margin-top: 12px;
 }
 
+.monitoring-block {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #edf1ef;
+}
+
+.panel-heading.compact span {
+  margin-left: auto;
+  color: #64736f;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.monitoring-block > code {
+  color: #214f75;
+  overflow-wrap: anywhere;
+}
+
+.monitoring-actions {
+  grid-template-columns: 1fr;
+  margin-top: 0;
+}
+
 .button {
   min-height: 40px;
   display: inline-flex;
@@ -471,6 +496,56 @@ td:first-child {
 
 .diagnostic-result code {
   color: #214f75;
+}
+
+.monitoring-status {
+  display: grid;
+  gap: 5px;
+  padding: 10px;
+  border-left: 4px solid #dfe6e3;
+  background: #f9fbfa;
+}
+
+.monitoring-status.ok {
+  border-left-color: #2f9d59;
+}
+
+.monitoring-status.failed {
+  border-left-color: #c74438;
+}
+
+.monitoring-status span,
+.monitoring-status small {
+  color: #4f5e59;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.diagnostic-details {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+}
+
+.diagnostic-details div {
+  display: grid;
+  grid-template-columns: minmax(96px, 0.8fr) minmax(0, 1.2fr);
+  gap: 8px;
+}
+
+.diagnostic-details dt,
+.diagnostic-details dd {
+  margin: 0;
+  color: #4f5e59;
+  font-size: 0.78rem;
+}
+
+.diagnostic-details dt {
+  font-weight: 800;
+}
+
+.diagnostic-details dd {
+  overflow-wrap: anywhere;
 }
 
 .history {

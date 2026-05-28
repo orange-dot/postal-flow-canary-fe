@@ -57,9 +57,33 @@ export async function postRun(scenario: Scenario): Promise<RunResponse> {
 }
 
 export async function postDiagnostic(path: string, label: string): Promise<DiagnosticResult> {
+  return requestDiagnostic("POST", path, label);
+}
+
+export async function getSemanticHealth(): Promise<DiagnosticResult> {
+  return requestDiagnostic("GET", "/health/semantic", "Semantic health");
+}
+
+export async function postHeartbeatDryRun(): Promise<DiagnosticResult> {
+  return requestDiagnostic(
+    "POST",
+    "/api/monitoring/heartbeat/dry-run",
+    "Heartbeat dry run"
+  );
+}
+
+export async function postAppHeartbeat(): Promise<DiagnosticResult> {
+  return requestDiagnostic("POST", "/api/monitoring/app-heartbeat", "App heartbeat");
+}
+
+async function requestDiagnostic(
+  method: "GET" | "POST",
+  path: string,
+  label: string
+): Promise<DiagnosticResult> {
   const startedAt = performance.now();
   const response = await fetch(`${API_BASE_URL}${path}`, {
-    method: "POST",
+    method,
     headers: {
       Accept: "application/json"
     }

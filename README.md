@@ -26,14 +26,21 @@ npm run build
 
 The dashboard can trigger parcel-flow scenarios and boundary failures:
 
+- semantic API health check
+- backend-owned app heartbeat pulse every 60 seconds while the dashboard is open
+- heartbeat dry-run without sending the external Better Stack ping
 - API unreachable browser network failure
 - backend exception
 - slow API response
 - malformed JSON
 - upstream `502`
 - upstream `504`
-- heartbeat ok/fail
+- heartbeat diagnostic ok/fail
 - frontend runtime crash
 
 Frontend hosting down is tested with an uptime monitor against the deployed web
 URL, not from inside the already-loaded React app.
+
+The Better Stack heartbeat secret URL belongs in the backend
+`BETTER_STACK_HEARTBEAT_URL` environment variable. It is not exposed through a
+frontend build variable.
